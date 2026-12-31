@@ -1,0 +1,18 @@
+{
+  "name": "跨文化商务交流 · 期末小白秒杀复习站",
+  "short_name": "IBC小白秒杀",
+  "description": "Unit 1-6 + Unit 8 完整交互复习网站（Unit 3 置顶 · 7步带做 · 100分模拟卷 · 断网可用）",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAF8F4",
+  "theme_color": "#187865",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
