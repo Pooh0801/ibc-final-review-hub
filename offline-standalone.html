@@ -7425,7 +7425,7 @@ window.IBC_MOCK_EXAM = {
 };
 
 ;
-(function () {
+(function initIBCApp() {
   'use strict';
 
   const STORAGE_KEY = 'IBC_YIMING_REVIEW_V1';
@@ -8648,13 +8648,16 @@ window.IBC_MOCK_EXAM = {
           <p class="muted-note">双保险离线机制：① 在线网址已内置 PWA 离线缓存，打开一次后手机没网刷新也能正常用；② 点击下方按钮可直接把<strong>完整单文件离线版 (.html)</strong> 保存到手机或电脑本地，双击或用任意浏览器打开即享100%完整题库与本机进度保存！</p>
           <div class="grid-2">
             <button type="button" class="btn btn-u3 btn-block" data-action="download-offline">
-              📥 一键下载完整单文件离线版 (.html)
+              📥 一键下载单文件离线版 (.html)
             </button>
-            <button type="button" class="btn btn-secondary btn-block" data-action="export-progress">
-              💾 导出学习进度备份文件 (.json)
-            </button>
+            <a class="btn btn-primary btn-block" href="./ibc-offline-package.zip" download="跨文化商务交流_期末离线完整复习包.zip">
+              📦 下载完整离线压缩包 (.zip)
+            </a>
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" data-action="export-progress">
+              💾 导出学习进度备份 (.json)
+            </button>
             <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
               📂 导入恢复学习进度备份
               <input type="file" accept=".json,application/json" style="display:none;" data-action="import-progress" />
@@ -8670,7 +8673,7 @@ window.IBC_MOCK_EXAM = {
           <div style="display:flex;flex-direction:column;gap:12px;font-size:0.93rem;">
             <div class="step7-block">
               <div class="step7-title">1. 纯小白第一步先学什么？</div>
-              <div>直接点底部导航栏第 2 个按钮<strong>「🔥 Unit 3」</strong>！先看 10 分钟「小白讲义」和「概念&秒杀卡」，再做其余 6 个单元（Unit 1 → 2 → 4 → 5 → 6 → 8，<strong>Unit 7 不考已自动排除</strong>）。遇到任何英文术语别慌，本站全部配了大白话人话解释和一眼识别口诀。</div>
+              <div>直接点底部导航栏第 2 个按钮<strong>「🔥 Unit 3核心」</strong>！先看 10 分钟「小白讲义」和「概念&秒杀卡」，再做其余 6 个单元（Unit 1 → 2 → 4 → 5 → 6 → 8，<strong>Unit 7 不考已自动排除</strong>）。遇到任何英文术语别慌，本站全部配了大白话人话解释和一眼识别口诀。</div>
             </div>
             <div class="step7-block formula-block">
               <div class="step7-title">2. 重中之重 Unit 3 怎么学最提分？</div>
@@ -8682,7 +8685,7 @@ window.IBC_MOCK_EXAM = {
             </div>
             <div class="step7-block">
               <div class="step7-title">4. 考前一天怎么刷 100 分模拟卷冲刺？</div>
-              <div>点底部<strong>「🎯 刷题&模考 → 💯 100分全真模拟卷」</strong>，一口气做完 15道选择(30分)+5道判断(10分)+5空填空(10分)+10号匹配(10分)+2道理论(10分)+2道案例(30分) → 点一键交卷 → 去<strong>「📓 错题本」</strong>把所有红灯错题重做清零，最后看一遍「题型专项 → 理论题6大母题 & 案例题傻瓜句架」即可自信上考场！</div>
+              <div>点底部<strong>「🎯 题型&模考 → 💯 100分全真模拟卷」</strong>，一口气做完 15道选择(30分)+5道判断(10分)+5空填空(10分)+10号匹配(10分)+2道理论(10分)+2道案例(30分) → 点一键交卷 → 去<strong>「📓 错题本」</strong>把所有红灯错题重做清零，最后看一遍「题型专项 → 理论题6大母题 & 案例题傻瓜句架」即可自信上考场！</div>
             </div>
           </div>
         </section>`;
@@ -8698,13 +8701,10 @@ window.IBC_MOCK_EXAM = {
   }
 
   // ==================== GLOBAL KEYWORD SEARCH MODAL ====================
-  function renderSearchModal() {
-    if (!searchOpen) return '';
+  function renderSearchResultsInner() {
     const q = normalizeText(searchQuery);
-    let resultsHtml = '';
-
     if (!q) {
-      resultsHtml = `
+      return `
         <div class="muted-note" style="margin-top:12px;">
           💡 试试搜任意中英文关键词（如：<code>mutual trust</code>、<code>Hofstede</code>、<code>onion</code>、<code>taboos</code>、<code>M-time</code>、<code>U曲线</code>、<code>Localization</code>、<code>案例</code>）...
         </div>
@@ -8713,53 +8713,56 @@ window.IBC_MOCK_EXAM = {
             `<button type="button" class="reason-chip" style="border-color:var(--border-strong);" data-action="quick-search" data-kw="${esc(kw)}">${esc(kw)}</button>`
           ).join('')}
         </div>`;
-    } else {
-      const matchedCards = [];
-      ALL_UNITS.forEach(u => {
-        u.conceptCards.forEach(c => {
-          const hay = `${c.termEn} ${c.termCn} ${c.plainExplain} ${c.signalWords} ${c.memoryHook}`.toLowerCase();
-          if (hay.indexOf(q) !== -1) matchedCards.push({ kind: '概念卡', unit: u, title: `${c.termEn}（${c.termCn}）`, desc: c.plainExplain });
-        });
-        u.formulaCards.forEach(f => {
-          const hay = `${f.title} ${f.formula} ${f.symbolExplain.join(' ')} ${f.pitfall}`.toLowerCase();
-          if (hay.indexOf(q) !== -1) matchedCards.push({ kind: '秒杀公式', unit: u, title: f.title, desc: f.formula });
-        });
-      });
-
-      const matchedQs = ALL_QUESTIONS.filter(item => {
-        const hay = `${item.stem} ${item.answer || ''} ${item.steps7.step1_plain} ${item.steps7.step3_formula.expression} ${item.steps7.step6_summary.mantra} ${item.modelAnswerEn || ''}`.toLowerCase();
-        return hay.indexOf(q) !== -1;
-      }).slice(0, 20);
-
-      resultsHtml = `
-        <div style="margin-top:12px;max-height:65vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
-          <div style="font-size:0.84rem;font-weight:700;color:var(--ink-muted);">
-            找到 ${matchedCards.length} 张概念/秒杀卡，${matchedQs.length} 道相关题目：
-          </div>
-          ${matchedCards.map(mc => `
-            <div class="concept-box" style="padding:11px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <span class="tag ${mc.unit.pinned ? 'tag-u3' : 'tag-teal'}">${esc(mc.unit.code)} · ${esc(mc.kind)}</span>
-                <button type="button" class="btn btn-sm btn-secondary" data-action="jump-unit-cards" data-unit="${esc(mc.unit.id)}">查看所在单元 →</button>
-              </div>
-              <div style="font-weight:800;font-size:0.95rem;">${esc(mc.title)}</div>
-              <div style="font-size:0.86rem;color:var(--ink-secondary);">${esc(mc.desc)}</div>
-            </div>
-          `).join('')}
-          ${matchedQs.map(mq => `
-            <div class="concept-box" style="padding:11px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <span class="tag tag-amber">${esc((UNIT_MAP[mq.unit] || {}).code || mq.unit)} · ${esc(TYPE_META[mq.type].label)} (${mq.points}分)</span>
-                <button type="button" class="btn btn-sm btn-primary" data-action="jump-question" data-qid="${esc(mq.id)}">直达此题练习 →</button>
-              </div>
-              <div style="font-weight:700;font-size:0.9rem;">${esc(mq.stem.slice(0, 130))}${mq.stem.length > 130 ? '...' : ''}</div>
-              <div style="font-size:0.83rem;color:var(--ink-secondary);">大白话：${esc(mq.steps7.step1_plain)}</div>
-            </div>
-          `).join('')}
-          ${matchedCards.length === 0 && matchedQs.length === 0 ? `<div class="callout callout-amber">未找到包含「${esc(searchQuery)}」的内容，换个英文原词或中文简称试试！</div>` : ''}
-        </div>`;
     }
 
+    const matchedCards = [];
+    ALL_UNITS.forEach(u => {
+      u.conceptCards.forEach(c => {
+        const hay = `${c.termEn} ${c.termCn} ${c.plainExplain} ${c.signalWords} ${c.memoryHook}`.toLowerCase();
+        if (hay.indexOf(q) !== -1) matchedCards.push({ kind: '概念卡', unit: u, title: `${c.termEn}（${c.termCn}）`, desc: c.plainExplain });
+      });
+      u.formulaCards.forEach(f => {
+        const hay = `${f.title} ${f.formula} ${f.symbolExplain.join(' ')} ${f.pitfall}`.toLowerCase();
+        if (hay.indexOf(q) !== -1) matchedCards.push({ kind: '秒杀公式', unit: u, title: f.title, desc: f.formula });
+      });
+    });
+
+    const matchedQs = ALL_QUESTIONS.filter(item => {
+      const hay = `${item.stem} ${item.answer || ''} ${item.steps7.step1_plain} ${item.steps7.step3_formula.expression} ${item.steps7.step6_summary.mantra} ${item.modelAnswerEn || ''}`.toLowerCase();
+      return hay.indexOf(q) !== -1;
+    }).slice(0, 20);
+
+    return `
+      <div style="margin-top:12px;max-height:65vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:0.84rem;font-weight:700;color:var(--ink-muted);">
+          找到 ${matchedCards.length} 张概念/秒杀卡，${matchedQs.length} 道相关题目：
+        </div>
+        ${matchedCards.map(mc => `
+          <div class="concept-box" style="padding:11px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <span class="tag ${mc.unit.pinned ? 'tag-u3' : 'tag-teal'}">${esc(mc.unit.code)} · ${esc(mc.kind)}</span>
+              <button type="button" class="btn btn-sm btn-secondary" data-action="jump-unit-cards" data-unit="${esc(mc.unit.id)}">查看所在单元 →</button>
+            </div>
+            <div style="font-weight:800;font-size:0.95rem;">${esc(mc.title)}</div>
+            <div style="font-size:0.86rem;color:var(--ink-secondary);">${esc(mc.desc)}</div>
+          </div>
+        `).join('')}
+        ${matchedQs.map(mq => `
+          <div class="concept-box" style="padding:11px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <span class="tag tag-amber">${esc((UNIT_MAP[mq.unit] || {}).code || mq.unit)} · ${esc(TYPE_META[mq.type].label)} (${mq.points}分)</span>
+              <button type="button" class="btn btn-sm btn-primary" data-action="jump-question" data-qid="${esc(mq.id)}">直达此题练习 →</button>
+            </div>
+            <div style="font-weight:700;font-size:0.9rem;">${esc(mq.stem.slice(0, 130))}${mq.stem.length > 130 ? '...' : ''}</div>
+            <div style="font-size:0.83rem;color:var(--ink-secondary);">大白话：${esc(mq.steps7.step1_plain)}</div>
+          </div>
+        `).join('')}
+        ${matchedCards.length === 0 && matchedQs.length === 0 ? `<div class="callout callout-amber">未找到包含「${esc(searchQuery)}」的内容，换个英文原词或中文简称试试！</div>` : ''}
+      </div>`;
+  }
+
+  function renderSearchModal() {
+    if (!searchOpen) return '';
     return `
       <div class="modal-backdrop" id="search-backdrop" data-action="close-search-backdrop">
         <div class="modal-panel" role="dialog" aria-modal="true" aria-label="全局关键词搜索">
@@ -8768,7 +8771,7 @@ window.IBC_MOCK_EXAM = {
               placeholder="搜中英术语、PPT考点、秒杀口诀或题目关键词..." autocomplete="off" />
             <button type="button" class="btn btn-secondary btn-sm" data-action="close-search">关闭</button>
           </div>
-          ${resultsHtml}
+          <div id="search-results-container">${renderSearchResultsInner()}</div>
         </div>
       </div>`;
   }
@@ -8776,7 +8779,6 @@ window.IBC_MOCK_EXAM = {
   // ==================== OFFLINE SINGLE-FILE SELF-DOWNLOADER ====================
   function downloadOfflineHtml() {
     try {
-      // If a prebuilt standalone file exists on same origin, try fetching it; otherwise build clean standalone HTML right from current runtime!
       const buildFromRuntime = () => {
         const cssTags = Array.from(document.querySelectorAll('style')).map(s => s.textContent).join('\n');
         const linkEl = document.querySelector('link[rel="stylesheet"]');
@@ -8793,9 +8795,9 @@ window.IBC_MOCK_EXAM = {
             'window.IBC_QUESTIONS_U1_U2_U4 = ' + JSON.stringify(window.IBC_QUESTIONS_U1_U2_U4) + ';',
             'window.IBC_QUESTIONS_U5_U6_U8 = ' + JSON.stringify(window.IBC_QUESTIONS_U5_U6_U8) + ';',
             'window.IBC_MOCK_EXAM = ' + JSON.stringify(window.IBC_MOCK_EXAM) + ';'
-          ].join('\n');
+          ].join('\n').replace(/<\/script>/gi, '<\\/script>');
 
-          const appFnSrc = '(' + arguments.callee.caller_root_src + ')();';
+          const factorySrc = initIBCApp.toString().replace(/<\/script>/gi, '<\\/script>');
           const htmlDoc = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -8807,7 +8809,7 @@ window.IBC_MOCK_EXAM = {
 <body>
 <div id="app"></div>
 <script>${inlineDataScript}<\/script>
-<script>(${window.__IBC_APP_FACTORY__.toString()})();<\/script>
+<script>(${factorySrc})();<\/script>
 </body>
 </html>`;
           const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
@@ -8825,14 +8827,7 @@ window.IBC_MOCK_EXAM = {
       };
 
       if (window.IBC_OFFLINE_STANDALONE) {
-        const blob = new Blob(['<!DOCTYPE html>\n' + document.documentElement.outerHTML], { type: 'text/html;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = '跨文化商务交流_期末小白秒杀复习站_离线完整版.html';
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 500);
+        buildFromRuntime();
         return;
       }
 
@@ -9358,7 +9353,8 @@ window.IBC_MOCK_EXAM = {
     const t = e.target;
     if (t.id === 'global-search-input') {
       searchQuery = t.value;
-      renderApp();
+      const box = document.getElementById('search-results-container');
+      if (box) box.innerHTML = renderSearchResultsInner();
       return;
     }
     const action = t.getAttribute('data-action');
@@ -9422,10 +9418,8 @@ window.IBC_MOCK_EXAM = {
     }
   });
 
-  // Expose factory for self-contained offline HTML serialization
-  window.__IBC_APP_FACTORY__ = arguments.callee;
+  window.__IBC_APP_FACTORY__ = initIBCApp;
 
-  // Register PWA Service Worker on HTTP/HTTPS origins
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('./sw.js').catch(function () {});
