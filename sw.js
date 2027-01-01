@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ibc-yiming-pwa-v2';
+const CACHE_NAME = 'ibc-yiming-slim-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -7,12 +7,8 @@ const CORE_ASSETS = [
   './manifest.json',
   './icon.svg',
   './offline-standalone.html',
-  './data/units.js',
-  './data/type_guides.js',
-  './data/questions_u3.js',
-  './data/questions_u1_u2_u4.js',
-  './data/questions_u5_u6_u8.js',
-  './data/mock_exam.js'
+  './data/v2_sample.js',
+  './data/v2_essentials.js'
 ];
 
 self.addEventListener('install', event => {
