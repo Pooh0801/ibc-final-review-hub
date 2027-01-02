@@ -45,7 +45,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   line-height: 1.6;
   overflow-x: hidden;
-  padding-bottom: calc(var(--nav-h) + 22px);
+  padding-bottom: calc(var(--nav-h) + 24px);
 }
 
 button, input, textarea {
@@ -53,12 +53,23 @@ button, input, textarea {
   font-size: 1rem;
 }
 
+code, .inl-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: rgba(20, 108, 91, 0.09);
+  color: #0D4F42;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 0.88em;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 /* Sticky Top Bar */
 .topbar {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(248, 247, 243, 0.94);
+  background: rgba(248, 247, 243, 0.95);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
@@ -244,6 +255,8 @@ button, input, textarea {
   border-radius: 999px;
   font-size: 0.76rem;
   font-weight: 800;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .chip-fire { background: var(--warm-bg); color: var(--fire); }
@@ -271,12 +284,12 @@ button, input, textarea {
 
 /* Buttons */
 .btn {
-  min-height: 48px;
-  padding: 10px 16px;
+  min-height: 46px;
+  padding: 10px 15px;
   border-radius: var(--r-md);
   border: 1px solid transparent;
   font-weight: 800;
-  font-size: 0.95rem;
+  font-size: 0.94rem;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -292,9 +305,9 @@ button, input, textarea {
 .btn-fire { background: var(--fire); color: #fff; }
 .btn-fire:hover { background: var(--fire-hover); }
 .btn-outline { background: #fff; color: var(--ink); border-color: var(--border-strong); }
-.btn-amber { background: var(--amber-bg); color: var(--amber); border-color: rgba(166, 99, 8, 0.25); }
+.btn-amber { background: var(--amber-bg); color: var(--amber); border-color: rgba(166, 99, 8, 0.28); }
 .btn-full { width: 100%; }
-.btn-sm { min-height: 38px; padding: 6px 12px; font-size: 0.84rem; border-radius: var(--r-sm); }
+.btn-sm { min-height: 36px; padding: 6px 12px; font-size: 0.83rem; border-radius: var(--r-sm); }
 
 /* Horizontal Filter Strip */
 .hstrip {
@@ -314,7 +327,7 @@ button, input, textarea {
   background: var(--card);
   color: var(--ink-2);
   font-weight: 800;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   white-space: nowrap;
   cursor: pointer;
   flex-shrink: 0;
@@ -356,7 +369,7 @@ button, input, textarea {
   background: transparent;
   color: var(--ink-2);
   font-weight: 800;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   cursor: pointer;
 }
 
@@ -366,20 +379,154 @@ button, input, textarea {
   box-shadow: 0 1px 3px rgba(0,0,0,0.08);
 }
 
-/* Question Card */
+/* ==================== INLINE TAP-TO-TRANSLATE STEM & OPTIONS ==================== */
+.tr-guide {
+  font-size: 0.77rem;
+  color: var(--primary);
+  font-weight: 700;
+  margin: 7px 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 .q-stem {
-  font-size: 1.04rem;
-  font-weight: 800;
-  line-height: 1.58;
-  margin: 8px 0 12px;
-  white-space: pre-line;
+  margin: 4px 0 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stem-seg {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: #FAF9F6;
+  border: 1px dashed rgba(20, 108, 91, 0.32);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
   word-break: break-word;
 }
 
+.stem-seg:hover {
+  background: #F1F8F6;
+}
+
+.stem-seg.open {
+  background: #EFF8F5;
+  border-style: solid;
+  border-color: rgba(20, 108, 91, 0.45);
+}
+
+.stem-seg.exam-plain {
+  cursor: default;
+  border-style: solid;
+  border-color: transparent;
+  background: transparent;
+  padding: 3px 0;
+}
+
+.seg-en-text {
+  font-size: 1.01rem;
+  font-weight: 800;
+  line-height: 1.56;
+  color: var(--ink);
+}
+
+.tr-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: var(--teal-bg);
+  color: var(--primary);
+  border: 1px solid rgba(20, 108, 91, 0.25);
+  vertical-align: middle;
+  user-select: none;
+}
+
+.open .tr-tag {
+  background: var(--primary);
+  color: #fff;
+}
+
+.inline-tr {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #FFFFFF;
+  border-left: 3.5px solid var(--primary);
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #15463B;
+  line-height: 1.52;
+  box-shadow: 0 1px 3px rgba(20, 108, 91, 0.07);
+}
+
+/* Split MCQ Option Card: Left [选A] button + Right tap-to-translate English option */
 .opt-stack {
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+
+.opt-card {
+  width: 100%;
+  border-radius: var(--r-md);
+  border: 1.5px solid var(--border);
+  background: #fff;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.opt-choose-btn {
+  min-width: 60px;
+  min-height: 52px;
+  padding: 6px 8px;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: #F6F4EE;
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.opt-choose-btn:active {
+  transform: scale(0.96);
+}
+
+.choose-lbl {
+  font-size: 0.69rem;
+  font-weight: 800;
+  color: var(--ink-2);
+}
+
+.opt-tr-zone {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: left;
+  word-break: break-word;
+}
+
+.opt-en-line {
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.46;
+  color: var(--ink);
 }
 
 .opt-row {
@@ -412,12 +559,20 @@ button, input, textarea {
   flex-shrink: 0;
 }
 
-.opt-row.picked { border-color: var(--primary); background: var(--teal-bg); }
-.opt-row.picked .opt-k { background: var(--primary); color: #fff; }
-.opt-row.right { border-color: var(--ok); background: #EAF8F0; }
-.opt-row.right .opt-k { background: var(--ok); color: #fff; }
-.opt-row.wrong { border-color: var(--bad); background: var(--red-bg); }
-.opt-row.wrong .opt-k { background: var(--bad); color: #fff; }
+.opt-card.picked, .opt-row.picked { border-color: var(--primary); background: var(--teal-bg); }
+.opt-card.picked .opt-choose-btn { background: #DCEFEA; }
+.opt-card.picked .opt-k, .opt-row.picked .opt-k { background: var(--primary); color: #fff; }
+.opt-card.picked .choose-lbl { color: var(--primary); }
+
+.opt-card.right, .opt-row.right { border-color: var(--ok); background: #EAF8F0; }
+.opt-card.right .opt-choose-btn { background: #D7F2E3; }
+.opt-card.right .opt-k, .opt-row.right .opt-k { background: var(--ok); color: #fff; }
+.opt-card.right .choose-lbl { color: var(--ok); }
+
+.opt-card.wrong, .opt-row.wrong { border-color: var(--bad); background: var(--red-bg); }
+.opt-card.wrong .opt-choose-btn { background: #FADCE0; }
+.opt-card.wrong .opt-k, .opt-row.wrong .opt-k { background: var(--bad); color: #fff; }
+.opt-card.wrong .choose-lbl { color: var(--bad); }
 
 .tf-grid {
   display: grid;
@@ -453,13 +608,27 @@ button, input, textarea {
   resize: vertical;
 }
 
-/* Matching Compact Rows */
+/* Matching Compact Rows with Inline Tap-to-Translate */
 .m-row {
   padding: 10px 12px;
   border-radius: var(--r-md);
   background: var(--bg);
   border: 1px solid var(--border);
   margin-bottom: 8px;
+}
+
+.m-term-tap {
+  display: inline-block;
+  padding: 3px 7px;
+  margin: -3px -7px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-weight: 800;
+  font-size: 0.94rem;
+}
+
+.m-term-tap:hover {
+  background: #EAF5F2;
 }
 
 .m-btns {
@@ -484,26 +653,81 @@ button, input, textarea {
 .m-btn.right { background: var(--ok); color: #fff; border-color: var(--ok); }
 .m-btn.wrong { background: var(--bad); color: #fff; border-color: var(--bad); }
 
-/* Concise 4-Line Explain Box */
-.explain-box {
-  margin-top: 12px;
+/* ==================== UNIFIED 4-PART INSTANT-KILL ANNOTATION ==================== */
+.ann-box {
+  margin-top: 11px;
   padding: 13px;
   border-radius: var(--r-md);
   background: var(--bg);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 0.92rem;
+  gap: 10px;
+  font-size: 0.91rem;
+}
+
+.ann-sec {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
+}
+
+.ann-title {
+  font-weight: 900;
+  font-size: 0.86rem;
+  color: var(--primary);
+  margin-bottom: 5px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sig-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sig-pill {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--amber-bg);
+  border: 1px solid rgba(166, 99, 8, 0.24);
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: #5C3604;
 }
 
 .formula-line {
   background: var(--warm-bg);
-  border: 1px solid rgba(201, 69, 28, 0.25);
-  padding: 9px 12px;
+  border: 1px solid rgba(201, 69, 28, 0.28);
+  padding: 10px 12px;
   border-radius: var(--r-sm);
   font-weight: 800;
-  color: #8A2C0E;
+  color: #7D260C;
+  line-height: 1.55;
+}
+
+.why-item {
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--border);
+  line-height: 1.55;
+}
+
+.why-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.apply-box {
+  background: var(--teal-bg);
+  border: 1px solid rgba(20, 108, 91, 0.28);
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  color: #10453A;
+  line-height: 1.55;
 }
 
 .warn-banner {
@@ -526,28 +750,58 @@ button, input, textarea {
   font-size: 0.9rem;
 }
 
-/* Redline & Subjective Memorization Cards */
-.redline-item {
-  padding: 12px 13px;
+/* ==================== DEEP BEGINNER KNOWLEDGE CARDS (TAB 2) ==================== */
+.kcard {
+  padding: 13px;
   border-radius: var(--r-md);
   background: var(--bg);
   border: 1px solid var(--border);
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.redline-en {
-  font-size: 0.85rem;
-  font-weight: 800;
-  color: var(--primary);
-  margin: 4px 0 6px;
-}
-
-.redline-cn {
-  font-size: 0.9rem;
-  white-space: pre-line;
+.kcard-head {
+  font-weight: 900;
+  font-size: 0.98rem;
   color: var(--ink);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
 }
 
+.kc-row {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: #fff;
+  border: 1px solid var(--border);
+  font-size: 0.89rem;
+  line-height: 1.58;
+}
+
+.kc-row.kc-sig {
+  background: #F4FAF8;
+  border-color: rgba(20, 108, 91, 0.24);
+}
+
+.kc-row.kc-con {
+  background: #FFF8F4;
+  border-color: rgba(201, 69, 28, 0.25);
+}
+
+.kc-lbl {
+  display: inline-block;
+  font-weight: 900;
+  font-size: 0.82rem;
+  margin-bottom: 3px;
+  color: var(--primary);
+}
+
+.kc-con .kc-lbl {
+  color: var(--fire);
+}
+
+/* Subjective Memorization Cards */
 .memo-line {
   padding: 10px 12px;
   background: var(--bg);
@@ -626,7 +880,7 @@ button, input, textarea {
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(18, 23, 31, 0.5);
+  background: rgba(18, 23, 31, 0.52);
   padding: 14px;
   display: flex;
   align-items: flex-start;
@@ -646,4 +900,5 @@ button, input, textarea {
 @media (max-width: 390px) {
   .logo-sub { display: none; }
   .hide-narrow { display: none; }
+  .opt-choose-btn { min-width: 54px; }
 }

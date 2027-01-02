@@ -1,12 +1,11 @@
 (function initIBCSlimApp() {
   'use strict';
 
-  const STORAGE_KEY = 'IBC_YIMING_SLIM_V2';
+  const STORAGE_KEY = 'IBC_YIMING_V4';
 
-  const META = window.IBC_V2_META || { totalCoreQuestions: 34, examInfo: { unitWeights: [] } };
-  const SAMPLE_QS = window.IBC_SAMPLE_QUESTIONS || [];
-  const UNITS = window.IBC_V2_UNITS || [];
-  const AB_QS = window.IBC_AB_TWIN_QUESTIONS || [];
+  const SAMPLE_QS = Array.isArray(window.IBC_SAMPLE_QUESTIONS) ? window.IBC_SAMPLE_QUESTIONS : [];
+  const UNITS = Array.isArray(window.IBC_V2_UNITS) ? window.IBC_V2_UNITS : [];
+  const AB_QS = Array.isArray(window.IBC_AB_TWIN_QUESTIONS) ? window.IBC_AB_TWIN_QUESTIONS : [];
   const SUBJ = window.IBC_SUBJECTIVE_CHEATS || { shortAnswers: [], caseUniversalBlocks: [] };
 
   const ALL_QS = [...SAMPLE_QS, ...AB_QS];
@@ -15,6 +14,13 @@
 
   const UNIT_MAP = {};
   UNITS.forEach(u => { UNIT_MAP[u.id] = u; });
+
+  const CARD_CHECK_MAP = {};
+  UNITS.forEach(u => {
+    (u.knowledgeCards || []).forEach(c => {
+      if (c.cardCheck) CARD_CHECK_MAP[c.id] = c.cardCheck;
+    });
+  });
 
   const TYPE_LABEL = {
     mcq: '单选题',
@@ -32,12 +38,14 @@
       sampleMode: 'learn', // 'learn' | 'exam'
       sampleFilter: 'all', // 'all' | 'mcq' | 'tf' | 'fill' | 'match' | 'theory' | 'case'
       sampleExamSubmitted: false,
-      activeUnit: 'u3', // U3 pinned first!
+      activeUnit: 'u3', // U3 (30 pts) pinned first!
       maskEnglish: false,
       unmaskedLines: {},
+      openTr: {}, // Inline tap-to-translate toggle map: { [tkey]: true }
       toolsSub: 'wrong', // 'wrong' | 'fav' | 'offline'
       answers: {},
       quickAnswers: {},
+      cardAnswers: {}, // Knowledge card 10s check answers: { [cardId]: { val, submitted, ok } }
       wrongIds: {},
       favs: {},
       lastPos: null
@@ -53,7 +61,15 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultState();
-      return Object.assign(defaultState(), JSON.parse(raw));
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return defaultState();
+      const merged = Object.assign(defaultState(), parsed);
+      // Guard sub-objects against null/corrupt data
+      ['unmaskedLines', 'openTr', 'answers', 'quickAnswers', 'cardAnswers', 'wrongIds', 'favs'].forEach(k => {
+        if (!merged[k] || typeof merged[k] !== 'object') merged[k] = {};
+      });
+      if (!UNIT_MAP[merged.activeUnit]) merged.activeUnit = 'u3';
+      return merged;
     } catch (e) {
       return defaultState();
     }
@@ -72,6 +88,34 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  // Safe rich text formatter: escapes HTML first, then renders **bold**, `code`, and line breaks
+  function fmtRich(s) {
+    if (s === null || s === undefined) return '';
+    return esc(s)
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code class="inl-code">$1</code>')
+      .replace(/\n/g, '<br/>');
+  }
+
+  function cleanTagLabel(q) {
+    const raw = String(q.tag || '');
+    return raw.replace(/^Unit\s*\d+\s*(?:\+\s*Unit\s*\d+\s*)*·\s*/i, '').trim() || raw;
+  }
+
+  function stemPlainText(q) {
+    if (Array.isArray(q.stemSegments)) {
+      return q.stemSegments.map(s => s.en + ' ' + s.cn).join(' ');
+    }
+    return String(q.stem || '');
+  }
+
+  function stemEnPreview(q) {
+    if (Array.isArray(q.stemSegments) && q.stemSegments.length) {
+      return q.stemSegments.map(s => s.en).join(' ');
+    }
+    return String(q.stem || '');
   }
 
   function norm(s) {
@@ -93,6 +137,14 @@
     return [q.answer, ...(q.acceptedAnswers || [])].some(a => norm(a) === c || normLoose(a) === l);
   }
 
+  function getSampleCounts() {
+    const counts = { all: SAMPLE_QS.length, mcq: 0, tf: 0, fill: 0, match: 0, theory: 0, case: 0 };
+    SAMPLE_QS.forEach(q => {
+      if (counts[q.type] !== undefined) counts[q.type]++;
+    });
+    return counts;
+  }
+
   function getStats() {
     const total = ALL_QS.length;
     let done = 0;
@@ -105,8 +157,18 @@
       }
     });
     const wrongCount = Object.keys(state.wrongIds).filter(id => state.wrongIds[id] && Q_MAP[id]).length;
+    const favCount = Object.keys(state.favs).filter(id => state.favs[id] && Q_MAP[id]).length;
     const pct = total ? Math.round((done / total) * 100) : 0;
-    return { total, done, sampleDone, sampleTotal: SAMPLE_QS.length, wrongCount, pct };
+    return {
+      total,
+      done,
+      sampleDone,
+      sampleTotal: SAMPLE_QS.length,
+      abTotal: AB_QS.length,
+      wrongCount,
+      favCount,
+      pct
+    };
   }
 
   function evaluateQ(q, userVal) {
@@ -138,7 +200,6 @@
       }
       const hitCnt = rub.filter(r => chk[r.id]).length;
       score = rub.length ? Math.round((hitCnt / rub.length) * q.points * 10) / 10 : q.points;
-      // If user clicked "我已经看懂并记住了" directly without checking boxes yet, check all only when explicit master button used
       ok = score >= q.points * 0.75;
       prev.rubricChecked = chk;
     }
@@ -153,7 +214,13 @@
     if (!ok) state.wrongIds[q.id] = true;
     else delete state.wrongIds[q.id];
 
-    state.lastPos = { tab: state.tab, activeUnit: state.activeUnit, sampleFilter: state.sampleFilter, qid: q.id, label: `${(UNIT_MAP[q.unit] || {}).code || ''} ${TYPE_LABEL[q.type]}` };
+    state.lastPos = {
+      tab: state.tab,
+      activeUnit: state.activeUnit,
+      sampleFilter: state.sampleFilter,
+      qid: q.id,
+      label: `${(UNIT_MAP[q.unit] || {}).code || ''} ${TYPE_LABEL[q.type]}`
+    };
     saveState();
   }
 
@@ -176,7 +243,7 @@
             <text x="354" y="73" font-size="12" fill="#133830">2. 高UA(甘特图/手册/Dangerous) ↔ 低UA(Curious)</text>
             <text x="354" y="94" font-size="12" fill="#133830">3. 大权距(服从层级) ↔ 小权距(合法才用/敢问Why)</text>
             <text x="354" y="115" font-size="12" font-weight="bold" fill="#B53812">4. 刚(Live to work/成角钱竞绩) ↔ 柔(Work to live)</text>
-            <text x="354" y="135" font-size="11.5" fill="#133830">5. 长期取向 Long-Term：着眼未来·毅力与节俭</text>
+            <text x="354" y="135" font-size="11.5" fill="#133830">5. 长期取向 Long-Term：着眼未来·毅力(perseverance)与节俭(thrift)</text>
           </svg>
         </div>`;
     }
@@ -225,7 +292,35 @@
     return '';
   }
 
-  // ==================== STREAMLINED QUESTION CARD ====================
+  // ==================== INLINE TAP-TO-TRANSLATE STEM ====================
+  function renderStemSegments(q, canTapTr) {
+    const segs = Array.isArray(q.stemSegments) ? q.stemSegments : [{ en: q.stem || '', cn: '' }];
+    if (!canTapTr) {
+      return `<div class="q-stem">` + segs.map(s =>
+        `<div class="stem-seg exam-plain"><span class="seg-en-text">${esc(s.en)}</span></div>`
+      ).join('') + `</div>`;
+    }
+    return `
+      <div class="tr-guide">
+        <span>👆 点英文原句/选项直接浮现中文，再点收起</span>
+      </div>
+      <div class="q-stem">
+        ${segs.map((s, idx) => {
+          const tkey = `${q.id}-seg-${idx}`;
+          const open = !!state.openTr[tkey];
+          return `
+            <div class="stem-seg ${open ? 'open' : ''}" data-act="toggle-tr" data-tkey="${esc(tkey)}" role="button" tabindex="0">
+              <div>
+                <span class="seg-en-text">${esc(s.en)}</span>
+                <span class="tr-tag">${open ? '收起译文' : '译'}</span>
+              </div>
+              ${open ? `<div class="inline-tr">💬 ${esc(s.cn)}</div>` : ''}
+            </div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  // ==================== QUESTION CARD WITH UNIFIED 4-PART ANNOTATION ====================
   function renderQCard(q, isClosedExamMode) {
     const ans = state.answers[q.id] || {
       submitted: false,
@@ -238,25 +333,48 @@
       score: 0
     };
     const isFav = !!state.favs[q.id];
+    const canTapTr = !isClosedExamMode || state.sampleExamSubmitted;
     const showResult = ans.submitted && (!isClosedExamMode || state.sampleExamSubmitted);
+    const ann = q.annotation || { signals: [], conceptAndFormula: '', whyWrong: [], applySimilar: '' };
 
     let bodyHtml = '';
 
     if (q.type === 'mcq') {
-      const opts = (isClosedExamMode && q.optionRaw) ? q.optionRaw : q.options;
-      bodyHtml = `<div class="opt-stack">` + opts.map(o => {
-        let cls = 'opt-row';
+      bodyHtml = `<div class="opt-stack">` + (q.options || []).map(o => {
+        let cls = 'opt-card';
         if (showResult) {
           if (o.key === q.answer) cls += ' right';
           else if (ans.userVal === o.key) cls += ' wrong';
         } else if (ans.userVal === o.key) {
           cls += ' picked';
         }
+
+        if (!canTapTr) {
+          // Pure closed-book exam mode before submission: whole row selects option
+          return `
+            <button type="button" class="opt-row ${showResult ? (o.key === q.answer ? 'right' : (ans.userVal === o.key ? 'wrong' : '')) : (ans.userVal === o.key ? 'picked' : '')}"
+              data-act="pick-opt" data-qid="${esc(q.id)}" data-val="${esc(o.key)}" data-exam="1">
+              <span class="opt-k">${esc(o.key)}</span>
+              <span style="font-weight:700;">${esc(o.en)}</span>
+            </button>`;
+        }
+
+        const tkey = `${q.id}-opt-${o.key}`;
+        const open = !!state.openTr[tkey];
         return `
-          <button type="button" class="${cls}" data-act="pick-opt" data-qid="${esc(q.id)}" data-val="${esc(o.key)}" data-exam="${isClosedExamMode ? '1' : '0'}">
-            <span class="opt-k">${esc(o.key)}</span>
-            <span>${esc(o.text)}</span>
-          </button>`;
+          <div class="${cls}">
+            <button type="button" class="opt-choose-btn" data-act="pick-opt" data-qid="${esc(q.id)}" data-val="${esc(o.key)}" data-exam="${isClosedExamMode ? '1' : '0'}" aria-label="选择 ${esc(o.key)}">
+              <span class="opt-k">${esc(o.key)}</span>
+              <span class="choose-lbl">${ans.userVal === o.key ? '已选' : '选它'}</span>
+            </button>
+            <div class="opt-tr-zone ${open ? 'open' : ''}" data-act="toggle-tr" data-tkey="${esc(tkey)}" role="button" tabindex="0">
+              <div class="opt-en-line">
+                <span>${esc(o.en)}</span>
+                <span class="tr-tag">${open ? '收起' : '译'}</span>
+              </div>
+              ${open ? `<div class="inline-tr">💬 ${esc(o.cn)}</div>` : ''}
+            </div>
+          </div>`;
       }).join('') + `</div>`;
     } else if (q.type === 'tf') {
       bodyHtml = `
@@ -272,7 +390,7 @@
             return `
               <button type="button" class="${cls}" data-act="pick-opt" data-qid="${esc(q.id)}" data-val="${k}" data-exam="${isClosedExamMode ? '1' : '0'}">
                 <span class="opt-k">${k}</span>
-                <span style="font-weight:800;">${k === 'T' ? "填 'T' (对)" : "填 'F' (错)"}</span>
+                <span style="font-weight:800;">${k === 'T' ? "填 'T' (Right)" : "填 'F' (Wrong)"}</span>
               </button>`;
           }).join('')}
         </div>`;
@@ -281,11 +399,11 @@
       bodyHtml = `
         <div style="display:flex;flex-direction:column;gap:8px;">
           <input type="text" class="text-in" id="in-${esc(q.id)}" value="${esc(v)}"
-            placeholder="输入英文单词（如 ${q.answer[0]}...）" data-act="type-in" data-qid="${esc(q.id)}" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            placeholder="输入英文单词${canTapTr ? '（首字母 ' + q.answer[0] + '...）' : '...'}" data-act="type-in" data-qid="${esc(q.id)}" autocomplete="off" autocapitalize="off" spellcheck="false" />
           ${!isClosedExamMode ? `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span style="font-size:0.8rem;color:var(--ink-3);">首字母：<strong>${esc(q.answer[0])}...</strong>（共 ${q.answer.length} 字符）</span>
-              <button type="button" class="btn btn-primary btn-sm" data-act="sub-fill" data-qid="${esc(q.id)}">核对答案</button>
+              <span style="font-size:0.8rem;color:var(--ink-3);">拼写提示：首字母 <strong>${esc(q.answer[0])}...</strong>（共 ${q.answer.length} 字符）</span>
+              <button type="button" class="btn btn-primary btn-sm" data-act="sub-fill" data-qid="${esc(q.id)}">核对答案 &amp; 看秒杀批注</button>
             </div>
           ` : ''}
         </div>`;
@@ -293,15 +411,24 @@
       const map = (ans.userVal && typeof ans.userVal === 'object') ? ans.userVal : {};
       const cnt = Object.keys(map).length;
       bodyHtml = `
-        <div style="font-size:0.84rem;color:var(--ink-2);margin-bottom:8px;">👆 单手点选归类（已选 <strong>${cnt}/${q.items.length}</strong>）：</div>
+        <div style="font-size:0.84rem;color:var(--ink-2);margin-bottom:8px;">
+          👆 ${canTapTr ? '点英文词条看原位中文，点下方按钮归类' : '点下方方框归类'}（已选 <strong>${cnt}/${q.items.length}</strong>）：
+        </div>
         ${q.items.map(it => {
           const pk = map[it.num];
-          const itemLabel = isClosedExamMode ? it.text.split('（')[0] : it.text;
+          const tkey = `${q.id}-mit-${it.num}`;
+          const open = canTapTr && !!state.openTr[tkey];
           return `
             <div class="m-row">
-              <div style="font-weight:700;font-size:0.93rem;">(${it.num}) ${esc(itemLabel)}
+              <div>
+                ${canTapTr ? `
+                  <span class="m-term-tap ${open ? 'open' : ''}" data-act="toggle-tr" data-tkey="${esc(tkey)}" role="button" tabindex="0">
+                    (${it.num}) ${esc(it.en)} <span class="tr-tag">${open ? '收起' : '译'}</span>
+                  </span>
+                ` : `<span style="font-weight:800;font-size:0.94rem;">(${it.num}) ${esc(it.en)}</span>`}
                 ${showResult ? (pk === it.answer ? ' <span class="chip chip-teal">✅ +1分</span>' : ' <span class="chip chip-red">❌ 选反啦</span>') : ''}
               </div>
+              ${open ? `<div class="inline-tr">💬 ${esc(it.cn)}</div>` : ''}
               <div class="m-btns">
                 ${q.boxes.map(b => {
                   let bCls = 'm-btn';
@@ -311,12 +438,13 @@
                   } else if (pk === b.id) {
                     bCls += ' picked';
                   }
-                  return `<button type="button" class="${bCls}" data-act="pick-match" data-qid="${esc(q.id)}" data-num="${it.num}" data-box="${esc(b.id)}">${esc(b.title)}</button>`;
+                  const boxTitle = canTapTr ? b.title : b.title.split('（')[0];
+                  return `<button type="button" class="${bCls}" data-act="pick-match" data-qid="${esc(q.id)}" data-num="${it.num}" data-box="${esc(b.id)}">${esc(boxTitle)}</button>`;
                 }).join('')}
               </div>
             </div>`;
         }).join('')}
-        ${!isClosedExamMode ? `<button type="button" class="btn btn-primary btn-full" data-act="sub-match" data-qid="${esc(q.id)}">一键核对 10 分匹配答案</button>` : ''}`;
+        ${!isClosedExamMode ? `<button type="button" class="btn btn-primary btn-full" data-act="sub-match" data-qid="${esc(q.id)}">一键核对 10 分匹配答案 &amp; 看秒杀批注</button>` : ''}`;
     } else if (q.type === 'theory' || q.type === 'case') {
       const v = typeof ans.userVal === 'string' ? ans.userVal : '';
       const rub = q.rubricPoints || [];
@@ -328,15 +456,15 @@
               <button type="button" class="btn btn-amber btn-sm" data-act="toggle-tpl" data-qid="${esc(q.id)}">
                 ${ans.showTpl ? '🔽 收起英文填空模板' : '📋 零基础先看：可照抄英文填空句架'}
               </button>
-              ${ans.showTpl ? `<div class="explain-box" style="white-space:pre-line;background:#fff;">${esc(q.fillTemplateEn)}</div>` : ''}
+              ${ans.showTpl ? `<div class="ann-sec" style="margin-top:8px;white-space:pre-line;font-weight:700;font-size:0.89rem;">${esc(q.fillTemplateEn)}</div>` : ''}
             </div>
           ` : ''}
           <textarea class="area-in" id="area-${esc(q.id)}" data-act="type-in" data-qid="${esc(q.id)}"
-            placeholder="可在此简单默写几个英文关键词（或心里想好要点后直接点下方核对采分点）...">${esc(v)}</textarea>
+            placeholder="可在此简单默写几个英文关键词（或心里想好要点后直接点下方核对采分点与秒杀批注）...">${esc(v)}</textarea>
           ${(!isClosedExamMode && !ans.submitted) ? `
             <div class="grid2">
-              <button type="button" class="btn btn-primary btn-full" data-act="sub-essay" data-qid="${esc(q.id)}">对照采分点自评 & 看满分短句</button>
-              <button type="button" class="btn btn-outline btn-full" data-act="master-essay" data-qid="${esc(q.id)}">✅ 我已背熟此题，直接标为吃透</button>
+              <button type="button" class="btn btn-primary btn-full" data-act="sub-essay" data-qid="${esc(q.id)}">对照采分点 &amp; 看秒杀批注</button>
+              <button type="button" class="btn btn-outline btn-full" data-act="master-essay" data-qid="${esc(q.id)}">✅ 我已背熟此题，标为吃透</button>
             </div>
           ` : ''}
           ${(showResult || (isClosedExamMode && state.sampleExamSubmitted)) ? `
@@ -356,28 +484,29 @@
         </div>`;
     }
 
-    // Calm 1-Tap Pre-Answer Beginner Hint (Only in Learn Mode before submitting)
+    // Pre-Answer Clue Button (reveals Signal Words + Concept/Formula without spoiling answer yet)
     let preHintHtml = '';
     if (!isClosedExamMode && !showResult) {
       preHintHtml = `
         <div style="margin-top:10px;">
           <button type="button" class="btn btn-amber btn-sm" data-act="toggle-hint" data-qid="${esc(q.id)}">
-            ${ans.showPreHint ? '🔽 收起提示' : '👀 看不懂英文？点我看人话翻译 & 秒杀信号词'}
+            ${ans.showPreHint ? '🔽 收起秒杀线索' : '⚡ 卡壳了？先看信号词 &amp; 锁定秒杀公式'}
           </button>
           ${ans.showPreHint ? `
-            <div class="explain-box">
-              <div><strong>🗣️ 人话读题：</strong>${esc(q.plainAsk)}</div>
-              ${q.signals && q.signals.length ? `
-                <div><strong>🎯 圈题眼词：</strong>${q.signals.map(s => `<span class="chip chip-amber" style="margin:2px;">${esc(s.en)} ＝ ${esc(s.cn)}</span>`).join(' ')}</div>
-              ` : ''}
-              <div class="formula-line">⚡ 套路提示：${esc(q.formula)}</div>
-              ${q.wordBankHint ? `<div style="font-size:0.85rem;color:var(--primary);font-weight:700;">✍️ 拼写锦囊：${esc(q.wordBankHint)}</div>` : ''}
+            <div class="ann-box">
+              <div class="ann-sec">
+                <div class="ann-title">1️⃣ 圈出题干信号词（一眼认题型）</div>
+                <div class="sig-wrap">
+                  ${(ann.signals || []).map(s => `<span class="sig-pill"><strong>${esc(s.word)}</strong> ＝ ${esc(s.mean)}</span>`).join('')}
+                </div>
+              </div>
+              <div class="formula-line">2️⃣ ${fmtRich(ann.conceptAndFormula)}</div>
             </div>
           ` : ''}
         </div>`;
     }
 
-    // Concise 4-Line Beginner Breakdown after answering
+    // Unified 4-Part Instant-Kill Annotation after answering
     let explainHtml = '';
     if (showResult) {
       const qk = q.quickCheck;
@@ -386,60 +515,76 @@
         <div style="margin-top:11px;">
           ${ans.isCorrect
             ? `<div class="ok-banner">🎉 秒杀拿捏！（+${Number(ans.score || q.points).toFixed(1).replace(/\.0$/, '')}分）</div>`
-            : `<div class="warn-banner">💡 这题没拿满（已收进【错题本】重点盯防）｜标准答案：${esc(q.type === 'match' ? '见上方绿标归类' : (q.answer || '见下方标准短句'))}</div>`
+            : `<div class="warn-banner">💡 这题没拿满（已自动收进【错题本】）｜标准答案：${esc(q.type === 'match' ? '见上方绿标归类' : (q.answer || '见下方满分标准短句'))}</div>`
           }
           ${q.handwrittenWarning ? `<div class="warn-banner" style="margin-top:8px;">${esc(q.handwrittenWarning)}</div>` : ''}
 
-          <div class="explain-box">
-            <div><strong>1️⃣ 人话翻译：</strong>${esc(q.plainAsk)}</div>
-            <div class="formula-line">2️⃣ 秒杀公式：${esc(q.formula)}</div>
-            <div>
-              <strong>3️⃣ 手把手推导：</strong>
-              ${(q.steps || []).map(st => `<div style="margin-top:3px;">• ${esc(st)}</div>`).join('')}
+          <div class="ann-box">
+            <div class="ann-sec">
+              <div class="ann-title">1️⃣ 题干信号词定位（看到这几个词直接条件反射）</div>
+              <div class="sig-wrap">
+                ${(ann.signals || []).map(s => `<span class="sig-pill"><strong>${esc(s.word)}</strong> → ${esc(s.mean)}</span>`).join('')}
+              </div>
             </div>
-            ${q.wordBankHint ? `<div style="color:var(--primary);font-weight:700;">✍️ 拼写记忆：${esc(q.wordBankHint)}</div>` : ''}
+
+            <div class="formula-line">2️⃣ ${fmtRich(ann.conceptAndFormula)}</div>
+
+            <div class="ann-sec">
+              <div class="ann-title">3️⃣ 标准答案拆解 &amp; 错项/错法为什么错</div>
+              ${(ann.whyWrong || []).map(line => `<div class="why-item">${fmtRich(line)}</div>`).join('')}
+            </div>
+
             ${q.modelAnswerEn ? `
-              <div style="background:#fff;padding:10px;border-radius:var(--r-sm);border:1px solid var(--border);">
-                <div style="font-weight:800;color:var(--primary);margin-bottom:4px;">🏆 极简英文满分答案（考场写这几句就满分）：</div>
-                <div style="white-space:pre-line;font-weight:700;font-size:0.9rem;">${esc(q.modelAnswerEn)}</div>
-                <div style="white-space:pre-line;font-size:0.84rem;color:var(--ink-2);margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);">${esc(q.modelAnswerCn)}</div>
+              <div class="ann-sec" style="border-color:rgba(20,108,91,0.35);">
+                <div class="ann-title">🏆 考场满分英文标准答案（点英文句也可看下方对照）</div>
+                <div style="white-space:pre-line;font-weight:800;font-size:0.9rem;color:var(--ink);">${esc(q.modelAnswerEn)}</div>
+                <div style="white-space:pre-line;font-size:0.85rem;color:var(--ink-2);margin-top:7px;padding-top:7px;border-top:1px dashed var(--border);">${esc(q.modelAnswerCn)}</div>
               </div>
             ` : ''}
-            ${q.abSwap ? `<div style="background:var(--amber-bg);padding:9px 11px;border-radius:var(--r-sm);font-size:0.87rem;">${esc(q.abSwap)}</div>` : ''}
 
-            <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;">
+            <div class="apply-box">
+              <strong>4️⃣ 类似题怎么一眼套用：</strong><br/>
+              ${fmtRich(ann.applySimilar)}
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:2px;">
               ${qk ? `
                 <button type="button" class="btn btn-outline btn-sm" data-act="toggle-quick" data-qid="${esc(q.id)}">
-                  ${ans.showQuick ? '🔽 收起10秒变式快测' : '➕ 顺手测1道10秒AB卷变式小题'}
+                  ${ans.showQuick ? '🔽 收起10秒同类小自测' : '⚡ 做1道10秒同类小自测（检验真会没）'}
                 </button>
               ` : ''}
               <button type="button" class="btn btn-outline btn-sm" data-act="reset-q" data-qid="${esc(q.id)}">🔄 重做此题</button>
             </div>
 
-            ${(qk && ans.showQuick) ? renderQuickCheck(q.id, qk, qa) : ''}
+            ${(qk && ans.showQuick) ? renderQuickCheck(q.id, qk, qa, 'qk') : ''}
           </div>
         </div>`;
     }
+
+    const unitObj = UNIT_MAP[q.unit] || {};
+    const unitBadge = q.id === 'sp-case-all' ? 'Unit 3 + 6 + 2' : (unitObj.code || q.unit.toUpperCase());
 
     return `
       <article class="card" id="q-${esc(q.id)}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
-            <span class="chip ${q.unit === 'u3' ? 'chip-fire' : 'chip-teal'}">${esc((UNIT_MAP[q.unit] || {}).code || q.unit)}</span>
-            <span class="chip chip-gray">${esc(q.tag)}</span>
+            <span class="chip ${q.unit === 'u3' ? 'chip-fire' : 'chip-teal'}">${esc(unitBadge)}</span>
+            <span class="chip chip-gray">${esc(cleanTagLabel(q))}</span>
           </div>
           <button type="button" class="pill-top" style="min-height:32px;font-size:0.78rem;${isFav ? 'background:var(--amber-bg);color:var(--amber);' : ''}"
             data-act="fav" data-id="${esc(q.id)}">${isFav ? '⭐ 已收藏' : '☆ 收藏'}</button>
         </div>
-        <div class="q-stem">${esc(q.stem)}</div>
+        ${renderStemSegments(q, canTapTr)}
         ${bodyHtml}
         ${preHintHtml}
         ${explainHtml}
       </article>`;
   }
 
-  function renderQuickCheck(qid, qk, qa) {
+  function renderQuickCheck(itemId, qk, qa, prefix) {
     const sub = !!qa.submitted;
+    const actOpt = prefix === 'card' ? 'card-chk-opt' : 'qk-opt';
+    const actFill = prefix === 'card' ? 'card-chk-fill' : 'qk-fill';
     let ctrl = '';
     if (qk.options) {
       ctrl = `<div class="opt-stack" style="margin-top:7px;">` + qk.options.map(o => {
@@ -448,7 +593,7 @@
           if (o.key === qk.answer) cls += ' right';
           else if (qa.val === o.key) cls += ' wrong';
         }
-        return `<button type="button" class="${cls}" style="min-height:42px;padding:8px 11px;" data-act="qk-opt" data-qid="${esc(qid)}" data-val="${esc(o.key)}">
+        return `<button type="button" class="${cls}" style="min-height:42px;padding:8px 11px;" data-act="${actOpt}" data-qid="${esc(itemId)}" data-val="${esc(o.key)}">
           <span class="opt-k">${esc(o.key)}</span><span>${esc(o.text)}</span>
         </button>`;
       }).join('') + `</div>`;
@@ -459,32 +604,32 @@
           if (k === qk.answer) cls += ' right';
           else if (qa.val === k) cls += ' wrong';
         }
-        return `<button type="button" class="${cls}" style="min-height:42px;padding:8px 11px;" data-act="qk-opt" data-qid="${esc(qid)}" data-val="${k}">
+        return `<button type="button" class="${cls}" style="min-height:42px;padding:8px 11px;" data-act="${actOpt}" data-qid="${esc(itemId)}" data-val="${k}">
           <span class="opt-k">${k}</span><span>${k === 'T' ? 'T (对)' : 'F (错)'}</span>
         </button>`;
       }).join('') + `</div>`;
     } else {
       ctrl = `
         <div style="display:flex;gap:7px;margin-top:7px;">
-          <input type="text" class="text-in" id="qkin-${esc(qid)}" value="${esc(qa.val || '')}" placeholder="输入英文词..." style="min-height:42px;" />
-          <button type="button" class="btn btn-primary btn-sm" data-act="qk-fill" data-qid="${esc(qid)}">核对</button>
+          <input type="text" class="text-in" id="${prefix}in-${esc(itemId)}" value="${esc(qa.val || '')}" placeholder="输入英文词..." style="min-height:42px;" autocomplete="off" />
+          <button type="button" class="btn btn-primary btn-sm" data-act="${actFill}" data-qid="${esc(itemId)}">核对</button>
         </div>`;
     }
     return `
       <div style="background:#fff;border:1.5px solid rgba(20,108,91,0.3);border-radius:var(--r-md);padding:11px;margin-top:4px;">
-        <div style="font-weight:800;font-size:0.9rem;">${esc(qk.stem)}</div>
+        <div style="font-weight:800;font-size:0.89rem;">${esc(qk.stem)}</div>
         ${ctrl}
-        ${sub ? `<div style="margin-top:7px;font-size:0.86rem;font-weight:700;color:${qa.ok ? 'var(--ok)' : 'var(--bad)'};">${qa.ok ? '✅ 变式也秒对！' : '💡 答案：' + esc(qk.answer)} — ${esc(qk.explain)}</div>` : ''}
+        ${sub ? `<div style="margin-top:7px;font-size:0.85rem;font-weight:700;color:${qa.ok ? 'var(--ok)' : 'var(--bad)'};">${qa.ok ? '✅ 秒对拿捏！' : '💡 标答：' + esc(qk.answer)} — ${esc(qk.explain)}</div>` : ''}
       </div>`;
   }
 
-  // ==================== TAB 1: 吃透样卷 ====================
+  // ==================== TAB 1: 吃透样卷 (16题动态一致口径) ====================
   function renderSampleTab(stats) {
     const isExam = state.sampleMode === 'exam';
     const fil = state.sampleFilter;
+    const cnts = getSampleCounts();
     const list = fil === 'all' ? SAMPLE_QS : SAMPLE_QS.filter(q => q.type === fil);
 
-    // Group by sectionTitle
     let lastSec = '';
     const cardsHtml = list.map(q => {
       let header = '';
@@ -495,7 +640,6 @@
       return header + renderQCard(q, isExam);
     }).join('');
 
-    // Calculate sample exam score if in exam mode and submitted
     let examSummaryHtml = '';
     if (isExam) {
       const totalPts = SAMPLE_QS.reduce((s, q) => s + q.points, 0);
@@ -503,18 +647,18 @@
       examSummaryHtml = `
         <div class="card" style="background:var(--teal-bg);border-color:rgba(20,108,91,0.3);">
           ${state.sampleExamSubmitted ? `
-            <div style="font-weight:900;font-size:1.1rem;color:var(--primary);margin-bottom:6px;">
-              🏆 样卷闭卷自测得分：${earnedPts.toFixed(1).replace(/\.0$/, '')} / ${totalPts} 分（样卷印出题总分）
+            <div style="font-weight:900;font-size:1.08rem;color:var(--primary);margin-bottom:6px;">
+              🏆 样卷闭卷自测得分：${earnedPts.toFixed(1).replace(/\.0$/, '')} / ${totalPts} 分（样卷印出原题满分）
             </div>
-            <div style="font-size:0.86rem;color:var(--ink-2);margin-bottom:8px;">没拿满的题已自动进入【错题本】，向下滑动即可逐题核对标准答案与主观题采分点！</div>
+            <div style="font-size:0.86rem;color:var(--ink-2);margin-bottom:8px;">已解锁原位点句翻译与四段秒杀批注！没拿满的题已自动进入【错题本】。</div>
           ` : `
             <div style="font-size:0.88rem;font-weight:700;color:var(--primary);margin-bottom:8px;">
-              📝 当前为全英文闭卷自测模式（已隐藏中文翻译提示）：全部选填完后点下方一键交卷！
+              📝 当前为全英文闭卷自测模式（交卷前已隐藏点译与秒杀线索）：做完后点下方一键批改！
             </div>
           `}
           <div class="grid2">
             <button type="button" class="btn btn-fire btn-full" data-act="submit-sample-exam">
-              ${state.sampleExamSubmitted ? '🔄 重新核算样卷总分' : '✅ 交卷批改样卷 & 看全部解析'}
+              ${state.sampleExamSubmitted ? '🔄 重新核算样卷总分' : '✅ 交卷批改样卷 &amp; 解锁全部批注'}
             </button>
             <button type="button" class="btn btn-outline btn-full" data-act="reset-sample-exam">🧹 清空样卷重测一遍</button>
           </div>
@@ -522,47 +666,44 @@
     }
 
     return `
-      <!-- Top Calm Verdict & Slim Progress Card -->
       <section class="card hero-card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="chip chip-fire">✅ 别班资料鉴定：同命题组平行AB卷，价值极高！</span>
+          <span class="chip chip-fire">✅ 别班资料鉴定：同命题组平行AB卷，吃透这 ${stats.total} 题直接过关！</span>
           <button type="button" class="btn btn-outline btn-sm" style="min-height:30px;padding:3px 9px;font-size:0.78rem;" data-act="toggle-intro">
-            ${state.introCollapsed ? '展开必看鉴定 ▼' : '收起卡片 ▲'}
+            ${state.introCollapsed ? '展开使用说明 ▼' : '收起卡片 ▲'}
           </button>
         </div>
 
         ${!state.introCollapsed ? `
-          <div style="font-size:0.89rem;margin-top:9px;display:flex;flex-direction:column;gap:6px;">
-            <div>🎯 <strong>为什么这张样卷必须吃透：</strong>它的六大题型说明与你们班PPT<strong>逐字100%相同</strong>，填空前4空、匹配10分题与你们班PPT练习<strong>原题重合</strong>！联考采用命题组平行AB卷（120分钟全英文闭卷），分值已彻底摸清：<strong>U3(30分最高) + U2(18分) + U5(16分) ＝ 光前三章就占64分！</strong></div>
-            <div class="warn-banner">🚨 救命排雷：样卷照片上别人用铅笔手写的 3 道判断题答案（T、F、T）全部写反了！千万别照背笔迹，正确标答是 F、T、F（下方第II部分已逐题标红讲透）！</div>
-            <div style="color:var(--primary);font-weight:800;">🧘 极简减负承诺：已砍掉一切吓人废话！全站总共只需过完 <strong>样卷16题 + AB卷防漏18题 ＝ 34道核心题</strong>，纯小白2小时轻松整完！</div>
+          <div style="font-size:0.88rem;margin-top:9px;display:flex;flex-direction:column;gap:6px;">
+            <div>🎯 <strong>样卷黄金价值：</strong>题型说明与本班PPT<strong>逐字100%相同</strong>，填空、匹配10分题与本班PPT练习原题重合！联考分值：<strong>U3(30分最高置顶) + U2(18分) + U5(16分) ＝ 前三章占64分！</strong>（U7/U9/U10 不考）</div>
+            <div class="warn-banner">🚨 照片手写纠错：样卷照片上铅笔手写的 3 道判断题答案（T、F、T）全写反了！正确标答是 F、T、F（下方已逐题标红讲透）！</div>
+            <div style="color:var(--primary);font-weight:800;">👆 <strong>纯小白顺手交互：</strong>直接<strong>点击任意英文题干句子或选项文字</strong>，中文翻译就在该句原位浮现（再点一下即收起）；做完每题均配齐<strong>「信号词 → 锁定概念&amp;公式 → 错项为什么错 → 类似题一眼套用」</strong>！</div>
           </div>
         ` : ''}
 
         <div style="margin-top:11px;">
-          <div style="display:flex;justify-content:space-between;font-size:0.82rem;font-weight:800;margin-bottom:5px;">
-            <span>极简通关总进度：已吃透 ${stats.done} / ${stats.total} 题（其中样卷 ${stats.sampleDone}/${stats.sampleTotal}）</span>
+          <div style="display:flex;justify-content:space-between;font-size:0.82rem;font-weight:800;margin-bottom:5px;gap:6px;flex-wrap:wrap;">
+            <span>通关总进度：已吃透 ${stats.done} / ${stats.total} 题（样卷 ${stats.sampleDone}/${stats.sampleTotal} 题 ＋ AB防漏 ${stats.done - stats.sampleDone}/${stats.abTotal} 题）</span>
             <span>${stats.pct}%</span>
           </div>
           <div class="pbar"><div class="pbar-fill fire" style="width:${stats.pct}%;"></div></div>
         </div>
       </section>
 
-      <!-- Learn Mode vs Closed-Book Exam Mode -->
       <div class="seg-bar">
-        <button type="button" class="seg-btn ${!isExam ? 'active' : ''}" data-act="set-sample-mode" data-mode="learn">📖 小白带学模式（一步步教懂）</button>
-        <button type="button" class="seg-btn ${isExam ? 'active' : ''}" data-act="set-sample-mode" data-mode="exam">📝 闭卷自测模式（遮提示考自己）</button>
+        <button type="button" class="seg-btn ${!isExam ? 'active' : ''}" data-act="set-sample-mode" data-mode="learn">📖 小白带学模式（点句即译+秒杀批注）</button>
+        <button type="button" class="seg-btn ${isExam ? 'active' : ''}" data-act="set-sample-mode" data-mode="exam">📝 闭卷自测模式（全英仿真考自己）</button>
       </div>
 
-      <!-- Quick Section Filter -->
       <div class="hstrip">
-        <button type="button" class="hpill ${fil === 'all' ? 'active' : ''}" data-act="filter-sample" data-fil="all">全部样卷 (16)</button>
-        <button type="button" class="hpill ${fil === 'mcq' ? 'active' : ''}" data-act="filter-sample" data-fil="mcq">I. 单选 (5)</button>
-        <button type="button" class="hpill fire-pill ${fil === 'tf' ? 'active' : ''}" data-act="filter-sample" data-fil="tf">II. 判断🚨手写纠错 (3)</button>
-        <button type="button" class="hpill ${fil === 'fill' ? 'active' : ''}" data-act="filter-sample" data-fil="fill">III. 填空 (4)</button>
-        <button type="button" class="hpill ${fil === 'match' ? 'active' : ''}" data-act="filter-sample" data-fil="match">IV. 匹配 (10分)</button>
-        <button type="button" class="hpill ${fil === 'theory' ? 'active' : ''}" data-act="filter-sample" data-fil="theory">V. 简答 (10分)</button>
-        <button type="button" class="hpill fire-pill ${fil === 'case' ? 'active' : ''}" data-act="filter-sample" data-fil="case">VI. 案例大题 (30分)</button>
+        <button type="button" class="hpill ${fil === 'all' ? 'active' : ''}" data-act="filter-sample" data-fil="all">全部样卷 (${cnts.all}题)</button>
+        <button type="button" class="hpill ${fil === 'mcq' ? 'active' : ''}" data-act="filter-sample" data-fil="mcq">I. 单选 (${cnts.mcq})</button>
+        <button type="button" class="hpill fire-pill ${fil === 'tf' ? 'active' : ''}" data-act="filter-sample" data-fil="tf">II. 判断🚨纠错 (${cnts.tf})</button>
+        <button type="button" class="hpill ${fil === 'fill' ? 'active' : ''}" data-act="filter-sample" data-fil="fill">III. 填空 (${cnts.fill})</button>
+        <button type="button" class="hpill ${fil === 'match' ? 'active' : ''}" data-act="filter-sample" data-fil="match">IV. 匹配 (${cnts.match}题·10分)</button>
+        <button type="button" class="hpill ${fil === 'theory' ? 'active' : ''}" data-act="filter-sample" data-fil="theory">V. 简答 (${cnts.theory}题·10分)</button>
+        <button type="button" class="hpill fire-pill ${fil === 'case' ? 'active' : ''}" data-act="filter-sample" data-fil="case">VI. 案例大题 (${cnts.case}题·30分)</button>
       </div>
 
       ${examSummaryHtml}
@@ -570,15 +711,42 @@
     `;
   }
 
-  // ==================== TAB 2: 七章按分值救命卡 + AB卷防漏18题 ====================
+  // ==================== TAB 2: 七章深度救命卡 + AB卷防漏18题 ====================
+  function renderKnowledgeCard(c) {
+    const ca = state.cardAnswers[c.id] || {};
+    return `
+      <div class="kcard" id="kc-${esc(c.id)}">
+        <div class="kcard-head">📌 ${esc(c.title)}</div>
+        <div class="kc-row">
+          <div class="kc-lbl">🗣️ 大白话秒懂定义</div>
+          <div>${fmtRich(c.plainDef)}</div>
+        </div>
+        <div class="kc-row kc-sig">
+          <div class="kc-lbl">🎯 考卷英文信号词（认准这几个词秒选）</div>
+          <div>${fmtRich(c.signals)}</div>
+        </div>
+        <div class="kc-row">
+          <div class="kc-lbl">🌰 鲜活考例与真题案例</div>
+          <div>${fmtRich(c.examples)}</div>
+        </div>
+        <div class="kc-row kc-con">
+          <div class="kc-lbl">⚖️ 最易混淆对比排雷</div>
+          <div>${fmtRich(c.contrast)}</div>
+        </div>
+        ${c.cardCheck ? renderQuickCheck(c.id, c.cardCheck, ca, 'card') : ''}
+      </div>`;
+  }
+
   function renderUnitsTab() {
     const u = UNIT_MAP[state.activeUnit] || UNITS[0];
+    if (!u) return '';
     const uQs = AB_QS.filter(q => q.unit === u.id);
     const uDone = uQs.filter(q => state.answers[q.id] && state.answers[q.id].submitted).length;
+    const cards = u.knowledgeCards || [];
 
     return `
       <div class="card" style="padding:11px 14px;background:var(--teal-bg);border-color:rgba(20,108,91,0.25);font-size:0.86rem;">
-        💡 <strong>按考纲真金白银分值排序：</strong>时间紧先抓前三章 <strong>U3(30分) + U2(18分) + U5(16分) ＝ 64分</strong>！<span style="color:var(--ink-2);">（U7/U9/U10 不在期末卷面计划内，不用看！）</span>
+        💡 <strong>按考纲分值权重排序（拒绝一句话糊弄，每个概念都配齐大白话+英文信号词+例子+易混对比+即学小检验）：</strong>先抓 <strong>U3(30分) + U2(18分) + U5(16分) ＝ 64分</strong>！<span style="color:var(--ink-2);">（U7/U9/U10 不考）</span>
       </div>
 
       <div class="hstrip">
@@ -592,22 +760,16 @@
 
       <section class="card ${u.pinned ? 'hero-card' : ''}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-          <h2 style="margin:0;font-size:1.12rem;font-weight:900;">${esc(u.code)} · ${esc(u.title)}</h2>
-          <span class="chip ${u.pinned ? 'chip-fire' : 'chip-teal'}">卷面占 ${u.pts} 分</span>
+          <h2 style="margin:0;font-size:1.1rem;font-weight:900;">${esc(u.code)} · ${esc(u.title)}</h2>
+          <span class="chip ${u.pinned ? 'chip-fire' : 'chip-teal'}">卷面占 ${u.pts} 分 · ${cards.length}张讲透卡</span>
         </div>
         <div style="font-size:0.88rem;color:var(--ink-2);margin-bottom:10px;">${esc(u.priorityTip)}</div>
         ${u.visual ? renderVisual(u.visual) : ''}
-        ${u.redLines.map(rl => `
-          <div class="redline-item">
-            <div style="font-weight:900;font-size:0.95rem;">📌 ${esc(rl.title)}</div>
-            <div class="redline-en">${esc(rl.en)}</div>
-            <div class="redline-cn">${esc(rl.cn)}</div>
-          </div>
-        `).join('')}
+        ${cards.map(c => renderKnowledgeCard(c)).join('')}
       </section>
 
-      <div style="font-weight:900;font-size:0.98rem;margin:14px 4px 8px;">
-        🎯 ${esc(u.code)} · AB卷防漏必刷题（已完成 ${uDone} / ${uQs.length} 题，补齐样卷未印考点）
+      <div style="font-weight:900;font-size:0.97rem;margin:14px 4px 8px;">
+        🎯 ${esc(u.code)} · AB卷防漏双胞胎必刷题（已完成 ${uDone} / ${uQs.length} 题｜全站共 ${AB_QS.length} 题）
       </div>
       ${uQs.map(q => renderQCard(q, false)).join('')}
     `;
@@ -619,7 +781,7 @@
       <section class="card hero-card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <div>
-            <h2 style="margin:0;font-size:1.1rem;font-weight:900;">✍️ 40分主观大题极简救急包（简答10分 + 案例30分）</h2>
+            <h2 style="margin:0;font-size:1.08rem;font-weight:900;">✍️ 40分主观大题极简救急包（简答10分 + 案例30分）</h2>
             <div style="font-size:0.84rem;color:var(--ink-2);margin-top:3px;">纯小白别背长篇大论！每道简答题已浓缩成 <strong>3～4句超短初中英语</strong>，案例题直接套<strong>3块万能填空积木</strong>！</div>
           </div>
           <button type="button" class="btn ${state.maskEnglish ? 'btn-fire' : 'btn-outline'} btn-sm" data-act="toggle-mask">
@@ -629,7 +791,7 @@
       </section>
 
       <div style="font-weight:900;font-size:0.98rem;margin:12px 4px 8px;">一、简答题 6 大押题母题（2题×5分＝10分｜前2题即样卷原题！）</div>
-      ${SUBJ.shortAnswers.map(sa => `
+      ${(SUBJ.shortAnswers || []).map(sa => `
         <section class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
             <span class="chip ${sa.id === 'sa-1' || sa.id === 'sa-2' ? 'chip-fire' : 'chip-teal'}">${esc(sa.badge)}</span>
@@ -657,12 +819,12 @@
         • <strong>巴西(Carlos) / 韩国(Park) / 中国(Mr. Li) / 日本 / 马来西亚</strong> ＝ <code>High-context</code> + <code>Polychronic (P-time)</code> + <code>Collectivistic (重关系面子私下沟通)</code> + <code>Large PD</code>
       </div>
 
-      ${SUBJ.caseUniversalBlocks.map((blk, i) => {
+      ${(SUBJ.caseUniversalBlocks || []).map((blk, i) => {
         const cid = 'case-blk-' + i;
         return `
           <section class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
-              <strong style="font-size:0.98rem;color:var(--fire);">${esc(blk.title)}</strong>
+              <strong style="font-size:0.97rem;color:var(--fire);">${esc(blk.title)}</strong>
               <button type="button" class="btn btn-outline btn-sm" style="min-height:30px;padding:3px 10px;font-size:0.78rem;"
                 data-act="copy-case-blk" data-idx="${i}">${copyToastId === cid ? '✅ 已复制' : '📋 复制模板'}</button>
             </div>
@@ -704,7 +866,7 @@
     } else {
       content = `
         <section class="card hero-card">
-          <h3 style="margin:0 0 8px;font-size:1.05rem;font-weight:900;">📥 断网离线版一键保存（没网也能随时背题）</h3>
+          <h3 style="margin:0 0 8px;font-size:1.05rem;font-weight:900;">📥 断网离线版一键保存（没网也能随时点句翻译&amp;背题）</h3>
           <div style="font-size:0.88rem;color:var(--ink-2);margin-bottom:11px;">
             ① 当前网页已自带 PWA 离线缓存，打开过一次后手机开飞行模式刷新照样能用；<br/>
             ② 点下方按钮把<strong>单文件离线版 (.html)</strong> 存到手机或电脑，不联网双击直接用，做题进度自动保存在本机！
@@ -732,42 +894,72 @@
     return `
       <div class="seg-bar" style="grid-template-columns:repeat(3,1fr);">
         <button type="button" class="seg-btn ${sub === 'wrong' ? 'active' : ''}" data-act="set-tools-sub" data-sub="wrong">📓 错题 (${stats.wrongCount})</button>
-        <button type="button" class="seg-btn ${sub === 'fav' ? 'active' : ''}" data-act="set-tools-sub" data-sub="fav">⭐ 收藏 (${Object.keys(state.favs).length})</button>
-        <button type="button" class="seg-btn ${sub === 'offline' ? 'active' : ''}" data-act="set-tools-sub" data-sub="offline">📥 离线&考场</button>
+        <button type="button" class="seg-btn ${sub === 'fav' ? 'active' : ''}" data-act="set-tools-sub" data-sub="fav">⭐ 收藏 (${stats.favCount})</button>
+        <button type="button" class="seg-btn ${sub === 'offline' ? 'active' : ''}" data-act="set-tools-sub" data-sub="offline">📥 离线&amp;考场</button>
       </div>
       ${content}`;
   }
 
-  // ==================== SEARCH MODAL ====================
+  // ==================== SEARCH MODAL (Searches all 34 questions + 19 deep cards) ====================
   function renderSearchInner() {
     const q = norm(searchKw);
     if (!q) {
       return `
-        <div style="font-size:0.85rem;color:var(--ink-2);margin-top:10px;">点下方高频词一键搜，或输入任意中英文：</div>
+        <div style="font-size:0.85rem;color:var(--ink-2);margin-top:10px;">点下方高频词/薄弱点一键搜，或输入任意中英文：</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
-          ${['Feedback', 'self-effacement', 'individualism', 'Chronemics', 'Polychronic', 'culture shock', 'Masculinity', 'Localization', 'taboos', 'Adjustment'].map(w =>
+          ${['pidgin', 'jargon', 'cultural identity', 'Long-Term', 'Walmart', 'self-effacement', 'individualism', 'Polychronic', 'culture shock', 'Localization', 'taboos', 'Adjustment'].map(w =>
             `<button type="button" class="pill-top" style="min-height:32px;font-size:0.8rem;" data-act="quick-kw" data-kw="${esc(w)}">${esc(w)}</button>`
           ).join('')}
         </div>`;
     }
-    const hits = ALL_QS.filter(item => {
-      const hay = `${item.stem} ${item.answer || ''} ${item.plainAsk} ${item.formula} ${item.abSwap || ''} ${item.modelAnswerEn || ''}`.toLowerCase();
+
+    const qHits = ALL_QS.filter(item => {
+      const ann = item.annotation || {};
+      const hay = [
+        stemPlainText(item),
+        item.answer || '',
+        (item.options || []).map(o => `${o.en} ${o.cn}`).join(' '),
+        (item.items || []).map(i => `${i.en} ${i.cn}`).join(' '),
+        ann.conceptAndFormula || '',
+        (ann.whyWrong || []).join(' '),
+        ann.applySimilar || '',
+        item.modelAnswerEn || ''
+      ].join(' ').toLowerCase();
       return hay.indexOf(q) !== -1;
     });
+
+    const cardHits = [];
+    UNITS.forEach(u => {
+      (u.knowledgeCards || []).forEach(c => {
+        const hay = `${c.title} ${c.plainDef} ${c.signals} ${c.examples} ${c.contrast}`.toLowerCase();
+        if (hay.indexOf(q) !== -1) cardHits.push({ unit: u, card: c });
+      });
+    });
+
     return `
-      <div style="margin-top:10px;max-height:62vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
-        <div style="font-size:0.82rem;color:var(--ink-3);font-weight:700;">在 34 道核心题中找到 ${hits.length} 道匹配：</div>
-        ${hits.map(h => `
-          <div class="redline-item" style="margin:0;">
+      <div style="margin-top:10px;max-height:64vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:0.82rem;color:var(--ink-3);font-weight:700;">找到 ${cardHits.length} 张知识讲透卡 ＋ ${qHits.length} 道核心题：</div>
+        ${cardHits.map(ch => `
+          <div class="kc-row kc-sig" style="margin:0;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <span class="chip ${h.group === 'sample' ? 'chip-fire' : 'chip-teal'}">${h.group === 'sample' ? '样卷原题' : 'AB卷防漏'} · ${esc((UNIT_MAP[h.unit] || {}).code || '')}</span>
-              <button type="button" class="btn btn-primary btn-sm" style="min-height:32px;" data-act="jump-q" data-qid="${esc(h.id)}">跳到此题 →</button>
+              <span class="chip chip-teal">知识卡 · ${esc(ch.unit.code)}</span>
+              <button type="button" class="btn btn-primary btn-sm" style="min-height:30px;" data-act="jump-card" data-uid="${esc(ch.unit.id)}" data-cid="${esc(ch.card.id)}">去看讲透卡 →</button>
             </div>
-            <div style="font-weight:800;font-size:0.89rem;margin-top:5px;">${esc(h.stem.slice(0, 110))}${h.stem.length > 110 ? '...' : ''}</div>
-            <div style="font-size:0.82rem;color:var(--ink-2);margin-top:2px;">⚡ ${esc(h.formula)}</div>
+            <div style="font-weight:800;font-size:0.89rem;margin-top:5px;">${esc(ch.card.title)}</div>
           </div>
         `).join('')}
-        ${hits.length === 0 ? `<div class="warn-banner">没搜到「${esc(searchKw)}」，换个英文单词或中文词试试！</div>` : ''}
+        ${qHits.map(h => {
+          const prev = stemEnPreview(h);
+          return `
+            <div class="kc-row" style="margin:0;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span class="chip ${h.group === 'sample' ? 'chip-fire' : 'chip-teal'}">${h.group === 'sample' ? '样卷原题' : 'AB卷防漏'} · ${esc((UNIT_MAP[h.unit] || {}).code || '')}</span>
+                <button type="button" class="btn btn-primary btn-sm" style="min-height:30px;" data-act="jump-q" data-qid="${esc(h.id)}">跳到此题 →</button>
+              </div>
+              <div style="font-weight:800;font-size:0.88rem;margin-top:5px;">${esc(prev.slice(0, 110))}${prev.length > 110 ? '...' : ''}</div>
+            </div>`;
+        }).join('')}
+        ${(qHits.length === 0 && cardHits.length === 0) ? `<div class="warn-banner">没搜到「${esc(searchKw)}」，换个英文词或中文词试试！</div>` : ''}
       </div>`;
   }
 
@@ -777,7 +969,7 @@
       <div class="backdrop" id="s-backdrop" data-act="close-backdrop">
         <div class="modal" role="dialog" aria-modal="true" aria-label="搜考点">
           <div style="display:flex;gap:8px;">
-            <input type="search" id="s-input" class="text-in" value="${esc(searchKw)}" placeholder="搜样卷英文词、中文概念或秒杀口诀..." autocomplete="off" />
+            <input type="search" id="s-input" class="text-in" value="${esc(searchKw)}" placeholder="搜皮钦语/行话/长期取向/样卷英文词..." autocomplete="off" />
             <button type="button" class="btn btn-outline btn-sm" data-act="close-search">关闭</button>
           </div>
           <div id="s-results">${renderSearchInner()}</div>
@@ -794,11 +986,11 @@
       pCss.then(cssText => {
         const dataCode = [
           'window.IBC_OFFLINE_STANDALONE = true;',
-          'window.IBC_V2_META = ' + JSON.stringify(window.IBC_V2_META) + ';',
-          'window.IBC_SAMPLE_QUESTIONS = ' + JSON.stringify(window.IBC_SAMPLE_QUESTIONS) + ';',
-          'window.IBC_V2_UNITS = ' + JSON.stringify(window.IBC_V2_UNITS) + ';',
-          'window.IBC_AB_TWIN_QUESTIONS = ' + JSON.stringify(window.IBC_AB_TWIN_QUESTIONS) + ';',
-          'window.IBC_SUBJECTIVE_CHEATS = ' + JSON.stringify(window.IBC_SUBJECTIVE_CHEATS) + ';'
+          'window.IBC_V2_META = ' + JSON.stringify(window.IBC_V2_META || {}) + ';',
+          'window.IBC_SAMPLE_QUESTIONS = ' + JSON.stringify(window.IBC_SAMPLE_QUESTIONS || []) + ';',
+          'window.IBC_V2_UNITS = ' + JSON.stringify(window.IBC_V2_UNITS || []) + ';',
+          'window.IBC_AB_TWIN_QUESTIONS = ' + JSON.stringify(window.IBC_AB_TWIN_QUESTIONS || []) + ';',
+          'window.IBC_SUBJECTIVE_CHEATS = ' + JSON.stringify(window.IBC_SUBJECTIVE_CHEATS || {}) + ';'
         ].join('\n').replace(/<\/script>/gi, '<\\/script>');
         const fnCode = initIBCSlimApp.toString().replace(/<\/script>/gi, '<\\/script>');
         const doc = `<!DOCTYPE html>
@@ -830,7 +1022,7 @@
       buildInline();
       return;
     }
-    fetch('./offline-standalone.html')
+    fetch('./offline-standalone.html?v=20270102v4')
       .then(r => { if (!r.ok) throw new Error('fallback'); return r.blob(); })
       .then(blob => {
         const url = URL.createObjectURL(blob);
@@ -844,71 +1036,78 @@
       .catch(() => buildInline());
   }
 
-  // ==================== RENDER ROOT ====================
+  // ==================== RENDER ROOT (DEFENSIVE FAIL-SAFE) ====================
   function render() {
     const root = document.getElementById('app');
     if (!root) return;
-    const stats = getStats();
+    try {
+      const stats = getStats();
 
-    let viewHtml = '';
-    if (state.tab === 'sample') viewHtml = renderSampleTab(stats);
-    else if (state.tab === 'units') viewHtml = renderUnitsTab();
-    else if (state.tab === 'subjective') viewHtml = renderSubjectiveTab();
-    else viewHtml = renderToolsTab(stats);
+      let viewHtml = '';
+      if (state.tab === 'sample') viewHtml = renderSampleTab(stats);
+      else if (state.tab === 'units') viewHtml = renderUnitsTab();
+      else if (state.tab === 'subjective') viewHtml = renderSubjectiveTab();
+      else viewHtml = renderToolsTab(stats);
 
-    root.innerHTML = `
-      <header class="topbar">
-        <div class="topbar-inner">
-          <div class="logo-wrap" data-act="tab" data-tab="sample">
-            <div class="logo-badge">IBC</div>
-            <div class="logo-text">
-              <h1>跨文化期末 · 样卷直通极简版</h1>
-              <span class="logo-sub">仅34道必吃透核心题 · U3(30分)置顶 · 专为小白减负</span>
+      root.innerHTML = `
+        <header class="topbar">
+          <div class="topbar-inner">
+            <div class="logo-wrap" data-act="tab" data-tab="sample">
+              <div class="logo-badge">IBC</div>
+              <div class="logo-text">
+                <h1>跨文化期末 · 样卷直通极简版</h1>
+                <span class="logo-sub">样卷${stats.sampleTotal}题 + AB防漏${stats.abTotal}题 ＝ 共${stats.total}题 · 点句即译</span>
+              </div>
+            </div>
+            <div class="top-btns">
+              <button type="button" class="pill-top" data-act="open-search" id="btn-search">🔍 <span class="hide-narrow">搜词</span></button>
+              <button type="button" class="pill-top" data-act="dl-offline" id="btn-offline">📥 <span class="hide-narrow">离线版</span></button>
             </div>
           </div>
-          <div class="top-btns">
-            <button type="button" class="pill-top" data-act="open-search" id="btn-search">🔍 <span class="hide-narrow">搜词</span></button>
-            <button type="button" class="pill-top" data-act="dl-offline" id="btn-offline">📥 <span class="hide-narrow">离线版</span></button>
+        </header>
+
+        <main class="container" id="main-area">
+          ${viewHtml}
+        </main>
+
+        <nav class="bnav" aria-label="底部四步主导航">
+          <div class="bnav-inner">
+            <button type="button" class="bnav-btn fire-tab ${state.tab === 'sample' ? 'active' : ''}" data-act="tab" data-tab="sample" id="nav-sample">
+              <span class="ico">🎯</span>
+              <span>1.吃透样卷</span>
+            </button>
+            <button type="button" class="bnav-btn ${state.tab === 'units' ? 'active' : ''}" data-act="tab" data-tab="units" id="nav-units">
+              <span class="ico">⚡</span>
+              <span>2.七章救命卡</span>
+            </button>
+            <button type="button" class="bnav-btn ${state.tab === 'subjective' ? 'active' : ''}" data-act="tab" data-tab="subjective" id="nav-subj">
+              <span class="ico">✍️</span>
+              <span>3.40分大题句</span>
+            </button>
+            <button type="button" class="bnav-btn ${state.tab === 'tools' ? 'active' : ''}" data-act="tab" data-tab="tools" id="nav-tools">
+              <span class="ico">📓</span>
+              <span>4.错题&amp;离线</span>
+              ${stats.wrongCount > 0 ? `<span class="badge-dot">${stats.wrongCount}</span>` : ''}
+            </button>
           </div>
-        </div>
-      </header>
+        </nav>
 
-      <main class="container" id="main-area">
-        ${viewHtml}
-      </main>
+        ${renderSearchModal()}
+      `;
 
-      <nav class="bnav" aria-label="底部四步主导航">
-        <div class="bnav-inner">
-          <button type="button" class="bnav-btn fire-tab ${state.tab === 'sample' ? 'active' : ''}" data-act="tab" data-tab="sample" id="nav-sample">
-            <span class="ico">🎯</span>
-            <span>1.吃透样卷</span>
-          </button>
-          <button type="button" class="bnav-btn ${state.tab === 'units' ? 'active' : ''}" data-act="tab" data-tab="units" id="nav-units">
-            <span class="ico">⚡</span>
-            <span>2.七章救命卡</span>
-          </button>
-          <button type="button" class="bnav-btn ${state.tab === 'subjective' ? 'active' : ''}" data-act="tab" data-tab="subjective" id="nav-subj">
-            <span class="ico">✍️</span>
-            <span>3.40分大题句</span>
-          </button>
-          <button type="button" class="bnav-btn ${state.tab === 'tools' ? 'active' : ''}" data-act="tab" data-tab="tools" id="nav-tools">
-            <span class="ico">📓</span>
-            <span>4.错题&离线</span>
-            ${stats.wrongCount > 0 ? `<span class="badge-dot">${stats.wrongCount}</span>` : ''}
-          </button>
-        </div>
-      </nav>
-
-      ${renderSearchModal()}
-    `;
-
-    if (searchOpen) {
-      const inp = document.getElementById('s-input');
-      if (inp) {
-        inp.focus();
-        const l = inp.value.length;
-        inp.setSelectionRange(l, l);
+      if (searchOpen) {
+        const inp = document.getElementById('s-input');
+        if (inp) {
+          inp.focus();
+          const l = inp.value.length;
+          inp.setSelectionRange(l, l);
+        }
       }
+    } catch (err) {
+      // Self-heal if stale localStorage state caused an unexpected render error
+      localStorage.removeItem(STORAGE_KEY);
+      state = defaultState();
+      root.innerHTML = `<div class="container"><div class="card"><div class="warn-banner">检测到旧版缓存格式更新，已自动刷新状态，请点击下方按钮继续：</div><button type="button" class="btn btn-primary btn-full" style="margin-top:10px;" onclick="location.reload()">立即进入新版复习站</button></div></div>`;
     }
   }
 
@@ -918,7 +1117,14 @@
     if (!el) return;
     const act = el.getAttribute('data-act');
 
-    if (act === 'tab') {
+    if (act === 'toggle-tr') {
+      const tkey = el.getAttribute('data-tkey');
+      if (!tkey) return;
+      if (state.openTr[tkey]) delete state.openTr[tkey];
+      else state.openTr[tkey] = true;
+      saveState();
+      render();
+    } else if (act === 'tab') {
       state.tab = el.getAttribute('data-tab');
       saveState();
       render();
@@ -1055,6 +1261,23 @@
       state.quickAnswers[qid] = { val: inp.value, submitted: true, ok };
       saveState();
       render();
+    } else if (act === 'card-chk-opt') {
+      const cid = el.getAttribute('data-qid');
+      const val = el.getAttribute('data-val');
+      const qk = CARD_CHECK_MAP[cid];
+      if (!qk) return;
+      state.cardAnswers[cid] = { val, submitted: true, ok: val === qk.answer };
+      saveState();
+      render();
+    } else if (act === 'card-chk-fill') {
+      const cid = el.getAttribute('data-qid');
+      const qk = CARD_CHECK_MAP[cid];
+      const inp = document.getElementById('cardin-' + cid);
+      if (!qk || !inp || !inp.value.trim()) return;
+      const ok = checkFill(qk, inp.value);
+      state.cardAnswers[cid] = { val: inp.value, submitted: true, ok };
+      saveState();
+      render();
     } else if (act === 'reset-q') {
       const qid = el.getAttribute('data-qid');
       delete state.answers[qid];
@@ -1093,7 +1316,7 @@
       render();
     } else if (act === 'copy-text') {
       const cid = el.getAttribute('data-cid');
-      const sa = SUBJ.shortAnswers.find(x => x.id === cid);
+      const sa = (SUBJ.shortAnswers || []).find(x => x.id === cid);
       if (sa && navigator.clipboard) {
         navigator.clipboard.writeText(sa.lines.map(l => l.en).join('\n')).catch(() => {});
         copyToastId = cid;
@@ -1102,7 +1325,7 @@
       }
     } else if (act === 'copy-case-blk') {
       const idx = Number(el.getAttribute('data-idx'));
-      const blk = SUBJ.caseUniversalBlocks[idx];
+      const blk = (SUBJ.caseUniversalBlocks || [])[idx];
       if (blk && navigator.clipboard) {
         navigator.clipboard.writeText(blk.en).catch(() => {});
         copyToastId = 'case-blk-' + idx;
@@ -1126,6 +1349,18 @@
       const inp = document.getElementById('s-input');
       if (inp) inp.value = searchKw;
       if (box) box.innerHTML = renderSearchInner();
+    } else if (act === 'jump-card') {
+      const uid = el.getAttribute('data-uid');
+      const cid = el.getAttribute('data-cid');
+      searchOpen = false;
+      state.tab = 'units';
+      state.activeUnit = uid;
+      saveState();
+      render();
+      setTimeout(() => {
+        const dom = document.getElementById('kc-' + cid);
+        if (dom) dom.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 80);
     } else if (act === 'jump-q') {
       const qid = el.getAttribute('data-qid');
       const q = Q_MAP[qid];
@@ -1176,6 +1411,16 @@
       searchOpen = false;
       render();
     }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute('data-act') === 'toggle-tr') {
+      e.preventDefault();
+      const tkey = e.target.getAttribute('data-tkey');
+      if (tkey) {
+        if (state.openTr[tkey]) delete state.openTr[tkey];
+        else state.openTr[tkey] = true;
+        saveState();
+        render();
+      }
+    }
     if (e.key === 'Enter' && e.target && e.target.getAttribute('data-act') === 'type-in' && e.target.tagName === 'INPUT') {
       const qid = e.target.getAttribute('data-qid');
       const q = Q_MAP[qid];
@@ -1190,7 +1435,9 @@
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('./sw.js').catch(function () {});
+      navigator.serviceWorker.register('./sw.js?v=20270102v4').then(function (reg) {
+        if (reg && reg.update) reg.update();
+      }).catch(function () {});
     });
   }
 
